@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>X 미디어 뷰어</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-512.png">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --bg:#0a0a10; --card:#15151d; --line:#262633; --text:#f2f2f5; --muted:#9a9aad; --accent:#e62846; --accent2:#1d9bf0; }
+  html,body { background:var(--bg); color:var(--text); font-family:-apple-system,"Segoe UI",Roboto,"Noto Sans KR",sans-serif; }
+  body { max-width:720px; margin:0 auto; min-height:100vh; padding-bottom:40px; }
+  header { position:sticky; top:0; z-index:20; background:rgba(10,10,16,.92); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); padding:14px 16px 10px; }
+  h1 { font-size:19px; letter-spacing:-.3px; }
+  h1 span { color:var(--accent); }
+  .sub { color:var(--muted); font-size:12px; margin-top:3px; }
+  .addrow { display:flex; gap:8px; margin-top:12px; }
+  .addrow input { flex:1; background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:10px; padding:10px 12px; font-size:15px; outline:none; }
+  .addrow input:focus { border-color:var(--accent2); }
+  button { cursor:pointer; border:none; border-radius:10px; font-size:14px; font-weight:600; }
+  .btn-add { background:var(--accent); color:#fff; padding:0 16px; }
+  .btn-refresh { background:var(--card); color:var(--text); border:1px solid var(--line); padding:8px 14px; }
+  .tabs { display:flex; gap:8px; overflow-x:auto; padding:12px 16px 4px; scrollbar-width:none; }
+  .tabs::-webkit-scrollbar { display:none; }
+  .tab { flex:0 0 auto; display:flex; align-items:center; gap:6px; background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:999px; padding:8px 8px 8px 14px; font-size:14px; }
+  .tab.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .tab .x { background:rgba(255,255,255,.16); border-radius:50%; width:20px; height:20px; line-height:20px; text-align:center; font-size:12px; color:inherit; }
+  .tab:not(.active) .x { background:#2a2a38; color:var(--muted); }
+  .toolbar { display:flex; justify-content:space-between; align-items:center; padding:10px 16px 0; }
+  .status { color:var(--muted); font-size:13px; }
+  #grid { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; padding:12px 12px 0; }
+  @media (min-width:560px){ #grid { grid-template-columns:repeat(3,1fr); } }
+  .tile { position:relative; aspect-ratio:3/4; background:var(--card); border-radius:12px; overflow:hidden; cursor:pointer; }
+  .tile img { width:100%; height:100%; object-fit:cover; display:block; }
+  .tile .badge { position:absolute; right:8px; bottom:8px; background:rgba(0,0,0,.65); color:#fff; font-size:11px; padding:3px 7px; border-radius:999px; }
+  .tile .play { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  .tile .play i { width:44px; height:44px; border-radius:50%; background:rgba(0,0,0,.55); color:#fff; font-style:normal; font-size:18px; display:flex; align-items:center; justify-content:center; padding-left:3px; }
+  .tile .multi { position:absolute; left:8px; top:8px; background:rgba(0,0,0,.65); color:#fff; font-size:11px; padding:3px 7px; border-radius:999px; }
+  .msg { text-align:center; color:var(--muted); padding:48px 20px; font-size:15px; line-height:1.7; }
+  .msg b { color:var(--text); }
+  .msg button { margin-top:14px; background:var(--accent); color:#fff; padding:10px 18px; }
+  .more-wrap { text-align:center; padding:18px 0 8px; }
+  .btn-more { background:var(--card); color:var(--text); border:1px solid var(--line); padding:12px 28px; }
+  .btn-more:disabled { opacity:.4; }
+  footer { text-align:center; color:var(--muted); font-size:12px; padding:24px 16px 8px; line-height:1.7; }
+  /* viewer */
+  #viewer { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.96); display:none; flex-direction:column; }
+  #viewer.open { display:flex; }
+  .v-top { display:flex; justify-content:space-between; align-items:center; padding:12px 14px; }
+  .v-top .who { font-size:14px; color:var(--muted); }
+  .v-top .who b { color:var(--text); }
+  .v-close { background:#22222e; color:#fff; width:36px; height:36px; border-radius:50%; font-size:18px; }
+  .v-media { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:0 8px; position:relative; }
+  .v-media img, .v-media video { max-width:100%; max-height:100%; border-radius:8px; }
+  .v-nav { position:absolute; top:50%; transform:translateY(-50%); background:rgba(0,0,0,.55); color:#fff; width:40px; height:40px; border-radius:50%; font-size:20px; z-index:2; }
+  .v-nav.prev { left:10px; } .v-nav.next { right:10px; }
+  .v-info { padding:12px 16px 20px; max-height:38vh; overflow-y:auto; }
+  .v-text { font-size:15px; line-height:1.6; white-space:pre-wrap; word-break:break-word; }
+  .v-meta { color:var(--muted); font-size:13px; margin-top:10px; display:flex; flex-wrap:wrap; gap:12px; }
+  .v-link { display:inline-block; margin-top:12px; color:var(--accent2); font-size:14px; text-decoration:none; }
+  .v-count { text-align:center; color:var(--muted); font-size:12px; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>X</span> 미디어 뷰어</h1>
+  <div class="sub">내가 추가한 계정의 사진·영상만 봅니다 · 로그인 없음</div>
+  <div class="addrow">
+    <input id="handleInput" type="text" placeholder="@아이디 입력 (예: MrMrs_10_1)" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="btn-add" id="addBtn">추가</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs"></nav>
+
+<div class="toolbar">
+  <div class="status" id="statusLine"></div>
+  <button class="btn-refresh" id="refreshBtn">↻ 새로고침</button>
+</div>
+
+<main id="grid"></main>
+<div id="msg"></div>
+<div class="more-wrap"><button class="btn-more" id="moreBtn" style="display:none">더 보기</button></div>
+
+<footer>이 앱은 X 계정 본인이 추가한 계정의 공개 미디어만 보여줍니다.<br>데이터는 기기에 저장되지 않고, 계정 목록만 내 폰에 저장됩니다.</footer>
+
+<div id="viewer">
+  <div class="v-top">
+    <div class="who" id="vWho"></div>
+    <button class="v-close" id="vClose">✕</button>
+  </div>
+  <div class="v-media" id="vMedia"></div>
+  <div class="v-info">
+    <div class="v-text" id="vText"></div>
+    <div class="v-meta" id="vMeta"></div>
+    <a class="v-link" id="vLink" href="#" target="_blank" rel="noopener">X에서 원본 보기 ↗</a>
+    <div class="v-count" id="vCount"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var LS_ACCOUNTS = 'xviewer.accounts';
+  var LS_ACTIVE = 'xviewer.active';
+  var HOSTS = ['https://api.fxtwitter.com', 'https://api.vxtwitter.com'];
+  var DEFAULT_ACCOUNTS = ['MrMrs_10_1'];
+
+  var $ = function(id){ return document.getElementById(id); };
+  var grid = $('grid'), msgBox = $('msg'), tabsEl = $('tabs'),
+      statusLine = $('statusLine'), moreBtn = $('moreBtn');
+
+  function loadAccounts(){
+    try {
+      var a = JSON.parse(localStorage.getItem(LS_ACCOUNTS) || 'null');
+      if (Array.isArray(a) && a.length) return a;
+    } catch(e){}
+    return DEFAULT_ACCOUNTS.slice();
+  }
+  function saveAccounts(){ localStorage.setItem(LS_ACCOUNTS, JSON.stringify(accounts)); }
+  var accounts = loadAccounts();
+  var active = localStorage.getItem(LS_ACTIVE) || accounts[0];
+  if (accounts.indexOf(active) < 0) active = accounts[0];
+
+  // per-account feed state
+  var feeds = {}; // handle -> {items:[], cursor:null, done:false, loading:false, error:''}
+  function feedOf(h){
+    if (!feeds[h]) feeds[h] = {items:[], cursor:null, done:false, loading:false, error:''};
+    return feeds[h];
+  }
+
+  function fmtNum(n){ return (n==null) ? '0' : Number(n).toLocaleString('ko-KR'); }
+  function fmtDur(s){
+    s = Math.round(s || 0);
+    return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+  }
+  function fmtDate(s){
+    try { return new Date(s).toLocaleString('ko-KR', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}); }
+    catch(e){ return s || ''; }
+  }
+  function cleanText(t){
+    return (t || '').replace(/https:\/\/t\.co\/\S+/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  function thumbUrl(u, size){
+    if (!u) return '';
+    if (u.indexOf('pbs.twimg.com') < 0) return u;
+    if (/[?&]name=/.test(u)) return u.replace(/name=[a-z]+/, 'name=' + size);
+    return u + (u.indexOf('?') < 0 ? '?' : '&') + 'name=' + size;
+  }
+  function bestVideo(v){
+    if (v.url) return v.url;
+    if (v.formats) {
+      var mp4 = v.formats.filter(function(f){ return f.container === 'mp4'; })
+        .sort(function(a,b){ return (b.bitrate||0)-(a.bitrate||0); });
+      if (mp4.length) return mp4[0].url;
+    }
+    return '';
+  }
+
+  function apiUrl(handle, cursor){
+    var u = '/2/profile/' + encodeURIComponent(handle) + '/media?count=20';
+    if (cursor) u += '&cursor=' + encodeURIComponent(cursor);
+    return u;
+  }
+
+  function fetchJson(url){
+    return fetch(url, {headers:{'Accept':'application/json'}}).then(function(r){
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  function loadFeed(handle, more){
+    var f = feedOf(handle);
+    if (f.loading) return Promise.resolve();
+    f.loading = true; f.error = '';
+    render();
+    var chain = fetchJson(HOSTS[0] + apiUrl(handle, more ? f.cursor : null));
+    // fallback host on failure
+    chain = chain.catch(function(){ return fetchJson(HOSTS[1] + apiUrl(handle, more ? f.cursor : null)); });
+    return chain.then(function(data){
+      var results = (data && data.results) || [];
+      if (!more) f.items = [];
+      results.forEach(function(st){
+        var media = (st.media && (st.media.all || [])).slice();
+        if (!media.length && st.media) {
+          media = ((st.media.photos || []).concat(st.media.videos || []));
+        }
+        if (!media.length) return;
+        var tiles = media.map(function(m){
+          var isVideo = m.type === 'video' || !!m.duration;
+          var url = isVideo ? bestVideo(m) : (m.url || '');
+          var thumb = isVideo ? (m.thumbnail_url || '') : (m.url || '');
+          return { type: isVideo ? 'video' : 'photo', url: url,
+                   thumb: thumbUrl(thumb, 'medium'), full: isVideo ? url : thumbUrl(m.url || '', 'orig'),
+                   duration: m.duration || 0 };
+        }).filter(function(t){ return !!t.url; });
+        if (!tiles.length) return;
+        f.items.push({
+          id: st.id, url: st.url, text: cleanText(st.text),
+          created: st.created_at, likes: st.likes, reposts: st.reposts,
+          views: st.views, author: st.author || {}, tiles: tiles
+        });
+      });
+      var cur = data && data.cursor;
+      f.cursor = cur ? cur.bottom : null;
+      if (!f.cursor || !results.length) f.done = true;
+      if (!more && !f.items.length) f.error = 'empty';
+    }).catch(function(err){
+      f.error = 'load';
+    }).then(function(){
+      f.loading = false;
+      render();
+    });
+  }
+
+  function renderTabs(){
+    tabsEl.innerHTML = '';
+    accounts.forEach(function(h){
+      var b = document.createElement('button');
+      b.className = 'tab' + (h === active ? ' active' : '');
+      var label = document.createElement('span');
+      label.textContent = '@' + h;
+      var x = document.createElement('span');
+      x.className = 'x'; x.textContent = '✕'; x.title = '삭제';
+      x.onclick = function(ev){
+        ev.stopPropagation();
+        if (!confirm('@' + h + ' 계정을 목록에서 삭제할까요?')) return;
+        accounts = accounts.filter(function(a){ return a !== h; });
+        delete feeds[h];
+        if (!accounts.length) accounts = DEFAULT_ACCOUNTS.slice();
+        if (active === h) active = accounts[0];
+        saveAccounts(); localStorage.setItem(LS_ACTIVE, active);
+        renderTabs(); loadFeed(active, false);
+      };
+      b.appendChild(label); b.appendChild(x);
+      b.onclick = function(){
+        if (active === h) return;
+        active = h; localStorage.setItem(LS_ACTIVE, active);
+        renderTabs();
+        if (!feedOf(h).items.length && !feedOf(h).loading) loadFeed(h, false); else render();
+      };
+      tabsEl.appendChild(b);
+    });
+  }
+
+  function render(){
+    var f = feedOf(active);
+    statusLine.textContent = '@' + active + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '');
+    grid.innerHTML = ''; msgBox.innerHTML = '';
+    if (f.loading && !f.items.length) {
+      msgBox.innerHTML = '<div class="msg">불러오는 중…</div>';
+    } else if (f.error === 'load' && !f.items.length) {
+      msgBox.innerHTML = '<div class="msg"><b>불러오지 못했습니다.</b><br>계정명을 확인하거나 잠시 후 다시 시도하세요.<br>비공개 계정이거나 미디어가 없을 수도 있습니다.<br><button id="retryBtn">다시 시도</button></div>';
+      $('retryBtn').onclick = function(){ loadFeed(active, false); };
+    } else if (f.error === 'empty' && !f.items.length) {
+      msgBox.innerHTML = '<div class="msg"><b>미디어 게시물이 없습니다.</b><br>이 계정에는 사진·영상 게시물이 없거나<br>불러올 수 없습니다.</div>';
+    } else if (!f.items.length) {
+      msgBox.innerHTML = '<div class="msg">피드가 비어 있습니다.</div>';
+    }
+    f.items.forEach(function(post, pi){
+      post.tiles.forEach(function(t, ti){
+        var d = document.createElement('div');
+        d.className = 'tile';
+        var img = document.createElement('img');
+        img.loading = 'lazy'; img.src = t.thumb; img.alt = '';
+        d.appendChild(img);
+        if (post.tiles.length > 1) {
+          var m = document.createElement('span'); m.className = 'multi';
+          m.textContent = (ti+1) + '/' + post.tiles.length;
+          d.appendChild(m);
+        }
+        if (t.type === 'video') {
+          var p = document.createElement('span'); p.className = 'play';
+          p.innerHTML = '<i>▶</i>';
+          d.appendChild(p);
+          var b = document.createElement('span'); b.className = 'badge';
+          b.textContent = fmtDur(t.duration);
+          d.appendChild(b);
+        }
+        d.onclick = function(){ openViewer(pi, ti); };
+        grid.appendChild(d);
+      });
+    });
+    moreBtn.style.display = (f.items.length && !f.done) ? '' : 'none';
+    moreBtn.disabled = f.loading;
+    moreBtn.textContent = f.loading ? '불러오는 중…' : '더 보기';
+  }
+
+  // viewer
+  var vPost = -1, vTile = 0;
+  var viewer = $('viewer'), vMedia = $('vMedia');
+  function stopMedia(){ var v = vMedia.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } vMedia.innerHTML = ''; }
+  function showTile(){
+    var post = feedOf(active).items[vPost];
+    if (!post) return;
+    var t = post.tiles[vTile];
+    stopMedia();
+    if (t.type === 'video') {
+      var v = document.createElement('video');
+      v.src = t.url; v.controls = true; v.autoplay = true; v.loop = true;
+      v.playsInline = true; v.poster = t.thumb;
+      vMedia.appendChild(v);
+    } else {
+      var im = document.createElement('img');
+      im.src = t.full || t.thumb; im.alt = '';
+      vMedia.appendChild(im);
+    }
+    $('vWho').innerHTML = '';
+    var b = document.createElement('b'); b.textContent = (post.author.name || '@' + active);
+    var s = document.createElement('span'); s.textContent = '  @' + (post.author.screen_name || active) + ' · ' + fmtDate(post.created);
+    $('vWho').appendChild(b); $('vWho').appendChild(s);
+    $('vText').textContent = post.text || '';
+    $('vMeta').innerHTML = '';
+    [['♥', fmtNum(post.likes)], ['🔁', fmtNum(post.reposts)], ['👁', fmtNum(post.views)]].forEach(function(pair){
+      var sp = document.createElement('span'); sp.textContent = pair[0] + ' ' + pair[1];
+      $('vMeta').appendChild(sp);
+    });
+    var link = $('vLink');
+    link.href = post.url || ('https://x.com/' + active + '/status/' + post.id);
+    $('vCount').textContent = post.tiles.length > 1 ? ('사진 ' + (vTile+1) + ' / ' + post.tiles.length) : '';
+    // prev/next nav
+    vMedia.querySelectorAll('.v-nav').forEach(function(n){ n.remove(); });
+    if (post.tiles.length > 1) {
+      var prev = document.createElement('button'); prev.className = 'v-nav prev'; prev.textContent = '‹';
+      prev.onclick = function(ev){ ev.stopPropagation(); vTile = (vTile - 1 + post.tiles.length) % post.tiles.length; showTile(); };
+      var next = document.createElement('button'); next.className = 'v-nav next'; next.textContent = '›';
+      next.onclick = function(ev){ ev.stopPropagation(); vTile = (vTile + 1) % post.tiles.length; showTile(); };
+      vMedia.appendChild(prev); vMedia.appendChild(next);
+    }
+  }
+  function openViewer(pi, ti){
+    vPost = pi; vTile = ti;
+    showTile();
+    viewer.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeViewer(){
+    stopMedia();
+    viewer.classList.remove('open');
+    document.body.style.overflow = '';
+  }
+  $('vClose').onclick = closeViewer;
+  viewer.addEventListener('click', function(e){ if (e.target === viewer) closeViewer(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeViewer(); });
+
+  // actions
+  function addAccount(){
+    var h = $('handleInput').value.trim().replace(/^@/, '');
+    if (!h) return;
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(h)) { alert('올바른 X 아이디를 입력하세요. (영문, 숫자, _ 만 가능)'); return; }
+    if (accounts.indexOf(h) < 0) { accounts.push(h); saveAccounts(); }
+    $('handleInput').value = '';
+    active = h; localStorage.setItem(LS_ACTIVE, active);
+    renderTabs(); loadFeed(h, false);
+  }
+  $('addBtn').onclick = addAccount;
+  $('handleInput').addEventListener('keydown', function(e){ if (e.key === 'Enter') addAccount(); });
+  $('refreshBtn').onclick = function(){
+    var f = feedOf(active);
+    f.items = []; f.cursor = null; f.done = false;
+    loadFeed(active, false);
+  };
+  moreBtn.onclick = function(){ loadFeed(active, true); };
+
+  // service worker (works when hosted on a proper static host; may fail on temporary file links)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  }
+
+  renderTabs();
+  loadFeed(active, false);
+})();
+</script>
+</body>
+</html>
