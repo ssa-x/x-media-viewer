@@ -133,7 +133,7 @@
   var HOSTS = ['https://api.fxtwitter.com', 'https://api.vxtwitter.com'];
   var DEFAULT_ACCOUNTS = ['MrMrs_10_1','MrMrs14224'];
   var EXPLORE = '__explore__';
-  var RECOMMENDED = ['MrMrs_10_1','MrMrs14224','WarpsiwaAV','fukada0318','yua_mikami','Saika_Kawakita','Kana_Momonogi','hatano_yui','unpai3','ashleyaokii','aimi__rika','shanjun_12138','mashiro__sana','yumikazama','ohananon_cmore','yuyu_chan22','misumi_nene','momozono_rena','Ririko_kinosita','ozaki_erika330','ituki_yukimura','kawagoeniko','murakami_yuka_','kanna_misaki','kurumi__sakura','himesaki__hana','harunanoa1113','hanamorikaho','ako_kimu','hibiki0221','ao_i_suzu','remu19971203','mayukiito','Mizuharamisono','_tojo_natsu','aoi__ibuki','waifupupu','SpicygumL','nicoledoshi','JadeKushXIII','connperignon','yui_xin_tw','sukisinxx','kerziiiiiiiii','amysex123','xxapple_e2','bomistry2022','misscjmilesx','deric_DK_','simba_korea'];
+  var RECOMMENDED = ['MrMrs_10_1','MrMrs14224','WarpsiwaAV','fukada0318','yua_mikami','Saika_Kawakita','Kana_Momonogi','hatano_yui','unpai3','ashleyaokii','aimi__rika','shanjun_12138','mashiro__sana','yumikazama','ohananon_cmore','yuyu_chan22','misumi_nene','momozono_rena','Ririko_kinosita','ozaki_erika330','ituki_yukimura','kawagoeniko','murakami_yuka_','kanna_misaki','kurumi__sakura','himesaki__hana','harunanoa1113','hanamorikaho','ako_kimu','hibiki0221','ao_i_suzu','remu19971203','mayukiito','Mizuharamisono','_tojo_natsu','aoi__ibuki','waifupupu','SpicygumL','nicoledoshi','JadeKushXIII','connperignon','yui_xin_tw','sukisinxx','kerziiiiiiiii','amysex123','xxapple_e2','bomistry2022','misscjmilesx','sexythangyang','baybekimchi','aroomikim','daintybabyelle','kittylixo','kalinaryu','soliitxa','caroandlace','atlaseuu','melodymoonxxx','kitalovexoxo','stepgf','dollywinks','sooyensu'];
   var exploreMode = 'popular'; // 'popular' | 'random'
   var exploreRaw = [];         // all fetched explore posts
   var exploreCursors = {};     // handle -> next cursor
@@ -298,34 +298,58 @@
     return !!sn && DEFAULT_ACCOUNTS.indexOf(sn) >= 0;
   }
 
+  // 본인 글은 최대 5개만 무작위로 뽑기 (탐색 노출 비중 축소)
+  function pickOwnPosts(max){
+    var own = exploreRaw.filter(isOwnPost);
+    for (var i = own.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = own[i]; own[i] = own[j]; own[j] = tmp;
+    }
+    return own.slice(0, max);
+  }
+
+  // 본인 글 사이에 최소 gap개의 다른 글이 오도록 합치기
+  function mergeWithGap(rest, own, gap){
+    if (!own.length) return rest;
+    if (!rest.length) return own;
+    var n = own.length;
+    var step = Math.max(gap, Math.floor(rest.length / (n + 1)));
+    var out = [], oi = 0, count = 0;
+    var nextAt = Math.max(gap, step + Math.floor(Math.random() * 3) - 1);
+    rest.forEach(function(p){
+      out.push(p);
+      count++;
+      if (oi < n && count >= nextAt) {
+        out.push(own[oi++]);
+        nextAt = count + step;
+      }
+    });
+    // 남은 본인 글은 간격이 확보될 때만 뒤에 붙이기
+    while (oi < n) {
+      var tail = 0;
+      for (var k = out.length - 1; k >= 0 && !isOwnPost(out[k]); k--) tail++;
+      if (tail >= gap) out.push(own[oi++]);
+      else break;
+    }
+    return out;
+  }
+
   function applyExploreItems(){
     var f = feedOf(EXPLORE);
     var sorted = exploreRaw.slice().sort(function(a,b){ return scoreOf(b) - scoreOf(a); });
+    var ownPicked = pickOwnPosts(5);
+    var rest;
     if (exploreMode === 'random') {
-      var pool = sorted.slice(0, 50);
-      var seen = {};
-      pool.forEach(function(p){ seen[p.id] = 1; });
-      // 사용자 본인 계정 글은 점수와 무관하게 항상 랜덤 풀에 포함
-      exploreRaw.forEach(function(p){
-        if (isOwnPost(p) && !seen[p.id]) {
-          seen[p.id] = 1;
-          pool.push(p);
-        }
-      });
-      for (var i = pool.length - 1; i > 0; i--) {
+      rest = sorted.slice(0, 50).filter(function(p){ return !isOwnPost(p); });
+      for (var i = rest.length - 1; i > 0; i--) {
         var j = Math.floor(Math.random() * (i + 1));
-        var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+        var tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp;
       }
-      f.items = pool;
+      f.items = mergeWithGap(rest, ownPicked, 4);
     } else {
-      // 인기순: 점수 내림차순 유지 + 내 계정 글은 무작위 위치에 삽입
-      var rest = [], own = [];
-      sorted.forEach(function(p){ (isOwnPost(p) ? own : rest).push(p); });
-      own.forEach(function(p){
-        var pos = Math.floor(Math.random() * (rest.length + 1));
-        rest.splice(pos, 0, p);
-      });
-      f.items = rest;
+      // 인기순: 점수 내림차순 유지 + 본인 글은 간격을 두고 삽입
+      rest = sorted.filter(function(p){ return !isOwnPost(p); });
+      f.items = mergeWithGap(rest, ownPicked, 4);
     }
     f.done = exploreDone;
   }
