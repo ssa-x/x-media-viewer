@@ -529,7 +529,7 @@
     if (t.type === 'video') {
       var v = document.createElement('video');
       v.controls = true; v.autoplay = true; v.loop = true;
-      v.playsInline = true; v.preload = 'auto'; v.muted = true;
+      v.playsInline = true; v.preload = 'auto'; v.muted = false; v.volume = 1;
       v.referrerPolicy = 'no-referrer';
       v.poster = t.thumb;
       var urls = (t.urls && t.urls.length ? t.urls : [t.url]).slice();
@@ -547,6 +547,20 @@
         };
         vMedia.appendChild(playBtn);
       }
+      // 소리 켜진 상태로 재생 시도. 브라우저가 소리 자동재생을 막으면
+      // 무음으로 바꿔 재생하고, 그래도 안 되면 ▶ 버튼을 띄운다.
+      function tryPlay(){
+        var pr = v.play();
+        if (pr && pr.catch) pr.catch(function(err){
+          if (err && err.name === 'NotAllowedError' && !v.muted) {
+            v.muted = true;
+            var pr2 = v.play();
+            if (pr2 && pr2.catch) pr2.catch(function(){ showPlayBtn(); });
+          } else {
+            showPlayBtn();
+          }
+        });
+      }
       function showErr(){
         if (errBox) return;
         if (playBtn) { playBtn.remove(); playBtn = null; }
@@ -559,8 +573,8 @@
           ev.stopPropagation();
           ui = 0; v.src = urls[0]; v.load();
           errBox.remove(); errBox = null;
-          var pr = v.play();
-          if (pr && pr.catch) pr.catch(function(){ showPlayBtn(); });
+          v.muted = false;
+          tryPlay();
         };
         errBox.appendChild(document.createElement('br'));
         errBox.appendChild(rb);
@@ -575,8 +589,7 @@
       v.src = urls[0];
       vMedia.appendChild(v);
       v.load();
-      var pr = v.play();
-      if (pr && pr.catch) pr.catch(function(){ showPlayBtn(); });
+      tryPlay();
     } else {
       var im = document.createElement('img');
       im.src = t.full || t.thumb; im.alt = '';
