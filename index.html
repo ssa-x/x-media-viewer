@@ -520,6 +520,7 @@
   // viewer
   var vPost = -1, vTile = 0;
   var viewer = $('viewer'), vMedia = $('vMedia');
+  var viewerPushed = false; // 뷰어 열 때 history에 쌓았는지 (뒤로가기 처리용)
   function stopMedia(){ var v = vMedia.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } vMedia.innerHTML = ''; }
   function showTile(){
     var post = feedOf(active).items[vPost];
@@ -622,13 +623,32 @@
     vPost = pi; vTile = ti;
     viewer.classList.add('open');
     document.body.style.overflow = 'hidden';
+    // 뒤로가기(<)를 누르면 앱이 꺼지지 않고 뷰어만 닫히게 history에 쌓기
+    if (!viewerPushed) {
+      try { history.pushState({viewer:1}, ''); viewerPushed = true; } catch(e){}
+    }
     showTile();
   }
-  function closeViewer(){
+  function closeViewerUI(){
     stopMedia();
     viewer.classList.remove('open');
     document.body.style.overflow = '';
   }
+  function closeViewer(){
+    if (viewerPushed) {
+      viewerPushed = false;
+      history.back(); // popstate에서 화면을 닫음
+    } else {
+      closeViewerUI();
+    }
+  }
+  // 폰 뒤로가기(<): 뷰어가 열려 있으면 뷰어만 닫고 목록 화면에 남기
+  window.addEventListener('popstate', function(){
+    if (viewer.classList.contains('open')) {
+      viewerPushed = false;
+      closeViewerUI();
+    }
+  });
   $('vClose').onclick = closeViewer;
   viewer.addEventListener('click', function(e){ if (e.target === viewer) closeViewer(); });
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeViewer(); });
