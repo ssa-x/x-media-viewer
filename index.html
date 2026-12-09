@@ -126,9 +126,9 @@
   var LS_ACCOUNTS = 'xviewer.accounts';
   var LS_ACTIVE = 'xviewer.active';
   var HOSTS = ['https://api.fxtwitter.com', 'https://api.vxtwitter.com'];
-  var DEFAULT_ACCOUNTS = ['MrMrs_10_1'];
+  var DEFAULT_ACCOUNTS = ['MrMrs_10_1','MrMrs14224'];
   var EXPLORE = '__explore__';
-  var RECOMMENDED = ['WarpsiwaAV','shybabybun','MiaMalkova','EvaElfie','rileyreidx3','skybri_','akaDaniDaniels','kaliroses','brandi_love','AlexisFawx'];
+  var RECOMMENDED = ['MrMrs_10_1','MrMrs14224','WarpsiwaAV','shybabybun','MiaMalkova','EvaElfie','rileyreidx3','skybri_','akaDaniDaniels','kaliroses','brandi_love','AlexisFawx'];
   var exploreMode = 'popular'; // 'popular' | 'random'
   var exploreRaw = [];         // all fetched explore posts
   var exploreCursors = {};     // handle -> next cursor
@@ -147,6 +147,15 @@
   }
   function saveAccounts(){ localStorage.setItem(LS_ACCOUNTS, JSON.stringify(accounts)); }
   var accounts = loadAccounts();
+  // 기본 계정은 처음 한 번만 기존 저장 목록에 합쳐서 저장 (지우면 다시 안 생김)
+  try {
+    if (!localStorage.getItem('xviewer.defaultsMerged')) {
+      var changed = false;
+      DEFAULT_ACCOUNTS.forEach(function(h){ if (accounts.indexOf(h) < 0) { accounts.push(h); changed = true; } });
+      if (changed) saveAccounts();
+      localStorage.setItem('xviewer.defaultsMerged', '1');
+    }
+  } catch(e){}
   var active = localStorage.getItem(LS_ACTIVE) || accounts[0];
   if (active !== EXPLORE && accounts.indexOf(active) < 0) active = accounts[0];
 
