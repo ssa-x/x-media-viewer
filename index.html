@@ -238,6 +238,18 @@
         if (m) sn = m[1];
       }
       var isOwn = !!sn && DEFAULT_ACCOUNTS.indexOf(sn) >= 0;
+      if (isOwn) {
+        // 본인 두 계정: 퍼온 글(리트윗·남의 글 인용)과 이벤트 응모 관련 글은 표시하지 않음.
+        // 본인 계정끼리 인용한 글(자기 다른 계정 인용)은 그대로 표시.
+        if (st.type && st.type !== 'status') return;
+        if (st.reposted_by) return;
+        var q = st.quote;
+        if (q && q.type === 'status' && q.url) {
+          var qm = q.url.match(/x\.com\/([^\/]+)\/status/);
+          if (qm && DEFAULT_ACCOUNTS.indexOf(qm[1]) < 0) return;
+        }
+        if (/이벤트|응모|당첨|경품|추첨|뽑기/.test(st.text || '')) return;
+      }
       if (!st.possibly_sensitive && !isOwn) return;
       var media = (st.media && (st.media.all || [])).slice();
       if (!media.length && st.media) {
