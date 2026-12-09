@@ -363,12 +363,12 @@
           var j = Math.floor(Math.random() * (i + 1));
           var tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp;
         }
-        ownPicked = pickOwnPosts(5, shown);
+        ownPicked = pickOwnPosts(2, shown);
         f.items = f.items.concat(mergeWithGap(rest, ownPicked, 4));
         f.done = exploreDone;
         return;
       }
-      ownPicked = pickOwnPosts(5);
+      ownPicked = pickOwnPosts(2);
       rest = sorted.slice(0, 50).filter(function(p){ return !isOwnPost(p); });
       for (var i = rest.length - 1; i > 0; i--) {
         var j = Math.floor(Math.random() * (i + 1));
@@ -377,12 +377,12 @@
       f.items = mergeWithGap(rest, ownPicked, 4);
     } else if (exploreMode === 'time') {
       // 시간순: 최신 글 위주. 본인 글은 시간·인기도를 무시하고 간격을 두고 삽입
-      ownPicked = pickOwnPosts(5);
+      ownPicked = pickOwnPosts(2);
       rest = exploreRaw.slice().sort(function(a,b){ return timeOf(b) - timeOf(a); }).filter(function(p){ return !isOwnPost(p); });
       f.items = mergeWithGap(rest, ownPicked, 4);
     } else {
       // 인기순: 점수 내림차순 유지 + 본인 글은 간격을 두고 삽입
-      ownPicked = pickOwnPosts(5);
+      ownPicked = pickOwnPosts(2);
       rest = sorted.filter(function(p){ return !isOwnPost(p); });
       f.items = mergeWithGap(rest, ownPicked, 4);
     }
