@@ -378,9 +378,13 @@
       ownPicked = pickOwnPosts(Math.max(1, Math.ceil(rest.length / 10)));
       f.items = mergeWithGap(rest, ownPicked, 4);
     } else if (exploreMode === 'time') {
-      // 시간순: 최신 글 위주. 본인 글은 시간·인기도를 무시하고 간격을 두고 삽입
-      rest = exploreRaw.slice().sort(function(a,b){ return timeOf(b) - timeOf(a); }).filter(function(p){ return !isOwnPost(p); });
-      ownPicked = pickOwnPosts(Math.max(1, Math.ceil(rest.length / 10)));
+      // 시간순: 전체 글을 시간순으로 정렬. 본인 글은 시간순 위치에 그대로 두되,
+      // 그 외에 본인 글을 무작위로 뽑아 10개당 1개씩 섞어 넣기 (뽑은 글은 시간순 위치에서 빼서 중복 없이)
+      var sortedTime = exploreRaw.slice().sort(function(a,b){ return timeOf(b) - timeOf(a); });
+      ownPicked = pickOwnPosts(Math.max(1, Math.ceil(sortedTime.length / 10)));
+      var pickedIds = {};
+      ownPicked.forEach(function(p){ pickedIds[p.id] = 1; });
+      rest = sortedTime.filter(function(p){ return !pickedIds[p.id]; });
       f.items = mergeWithGap(rest, ownPicked, 4);
     } else {
       // 인기순: 점수 내림차순 유지 + 본인 글은 간격을 두고 삽입
