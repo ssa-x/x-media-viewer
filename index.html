@@ -231,6 +231,14 @@
   function postsFromResults(results){
     var out = [];
     (results || []).forEach(function(st){
+      // 성인으로 분류된 게시물만 표시. 단, 본인 두 계정 글은 그대로 표시.
+      var sn = (st.author && st.author.screen_name) || '';
+      if (!sn && st.url) {
+        var m = st.url.match(/x\.com\/([^\/]+)/);
+        if (m) sn = m[1];
+      }
+      var isOwn = !!sn && DEFAULT_ACCOUNTS.indexOf(sn) >= 0;
+      if (!st.possibly_sensitive && !isOwn) return;
       var media = (st.media && (st.media.all || [])).slice();
       if (!media.length && st.media) {
         media = ((st.media.photos || []).concat(st.media.videos || []));
@@ -249,7 +257,8 @@
       out.push({
         id: st.id, url: st.url, text: cleanText(st.text),
         created: st.created_at, likes: st.likes, reposts: st.reposts,
-        replies: st.replies, views: st.views, author: st.author || {}, tiles: tiles
+        replies: st.replies, views: st.views, author: st.author || {}, tiles: tiles,
+        sensitive: !!st.possibly_sensitive
       });
     });
     return out;
@@ -430,7 +439,7 @@
     } else if (f.error === 'empty' && !f.items.length) {
       msgBox.innerHTML = isExplore
         ? '<div class="msg"><b>탐색 결과가 없습니다.</b><br>잠시 후 다시 시도하세요.</div>'
-        : '<div class="msg"><b>미디어 게시물이 없습니다.</b><br>이 계정에는 사진·영상 게시물이 없거나<br>불러올 수 없습니다.</div>';
+        : '<div class="msg"><b>성인으로 분류된 게시물이 없습니다.</b><br>이 계정에는 성인 게시물이 없거나<br>불러올 수 없습니다.</div>';
     } else if (!f.items.length) {
       msgBox.innerHTML = '<div class="msg">피드가 비어 있습니다.</div>';
     }
