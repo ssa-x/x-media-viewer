@@ -141,7 +141,7 @@
   function loadAccounts(){
     try {
       var a = JSON.parse(localStorage.getItem(LS_ACCOUNTS) || 'null');
-      if (Array.isArray(a) && a.length) return a;
+      if (Array.isArray(a)) return a;
     } catch(e){}
     return DEFAULT_ACCOUNTS.slice();
   }
@@ -156,8 +156,8 @@
       localStorage.setItem('xviewer.defaultsMerged', '1');
     }
   } catch(e){}
-  var active = localStorage.getItem(LS_ACTIVE) || accounts[0];
-  if (active !== EXPLORE && accounts.indexOf(active) < 0) active = accounts[0];
+  var active = localStorage.getItem(LS_ACTIVE) || accounts[0] || EXPLORE;
+  if (active !== EXPLORE && accounts.indexOf(active) < 0) active = accounts.length ? accounts[0] : EXPLORE;
 
   // per-account feed state
   var feeds = {}; // handle -> {items:[], cursor:null, done:false, loading:false, error:''}
@@ -344,8 +344,7 @@
         if (!confirm('@' + h + ' 계정을 목록에서 삭제할까요?')) return;
         accounts = accounts.filter(function(a){ return a !== h; });
         delete feeds[h];
-        if (!accounts.length) accounts = DEFAULT_ACCOUNTS.slice();
-        if (active === h) active = accounts[0];
+        if (active === h) active = accounts.length ? accounts[0] : EXPLORE;
         saveAccounts(); localStorage.setItem(LS_ACTIVE, active);
         renderTabs(); loadActive(false);
       };
