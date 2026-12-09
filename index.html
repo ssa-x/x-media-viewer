@@ -49,6 +49,17 @@
   .btn-more { background:var(--card); color:var(--text); border:1px solid var(--line); padding:12px 28px; }
   .btn-more:disabled { opacity:.4; }
   footer { text-align:center; color:var(--muted); font-size:12px; padding:24px 16px 8px; line-height:1.7; }
+  /* explore */
+  #exploreBar { display:none; padding:12px 16px 0; }
+  #exploreBar.on { display:block; }
+  .mode-row { display:flex; gap:8px; margin-bottom:10px; }
+  .mode-btn { background:var(--card); color:var(--text); border:1px solid var(--line); padding:8px 16px; }
+  .mode-btn.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .rec-label { color:var(--muted); font-size:12px; margin-bottom:6px; line-height:1.5; }
+  .rec-chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .rec-chip { display:flex; align-items:center; gap:6px; background:var(--card); border:1px solid var(--line); border-radius:999px; padding:5px 6px 5px 11px; font-size:13px; }
+  .rec-chip button { background:var(--accent); color:#fff; padding:4px 10px; font-size:12px; border-radius:999px; }
+  .rec-chip button.added { background:#2a2a38; color:var(--muted); }
   /* viewer */
   #viewer { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.96); display:none; flex-direction:column; }
   #viewer.open { display:flex; }
@@ -70,7 +81,7 @@
 <body>
 <header>
   <h1><span>X</span> 미디어 뷰어</h1>
-  <div class="sub">내가 추가한 계정의 사진·영상만 봅니다 · 로그인 없음</div>
+  <div class="sub">내 계정 미디어 + 인기 계정 탐색 · 로그인 없음</div>
   <div class="addrow">
     <input id="handleInput" type="text" placeholder="@아이디 입력 (예: MrMrs_10_1)" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button class="btn-add" id="addBtn">추가</button>
@@ -84,11 +95,13 @@
   <button class="btn-refresh" id="refreshBtn">↻ 새로고침</button>
 </div>
 
+<div id="exploreBar"></div>
+
 <main id="grid"></main>
 <div id="msg"></div>
 <div class="more-wrap"><button class="btn-more" id="moreBtn" style="display:none">더 보기</button></div>
 
-<footer>이 앱은 X 계정 본인이 추가한 계정의 공개 미디어만 보여줍니다.<br>데이터는 기기에 저장되지 않고, 계정 목록만 내 폰에 저장됩니다.</footer>
+<footer>이 앱은 본인이 추가한 계정과 탐색 탭의 추천 계정의 공개 미디어만 보여줍니다.<br>데이터는 기기에 저장되지 않고, 계정 목록만 내 폰에 저장됩니다.</footer>
 
 <div id="viewer">
   <div class="v-top">
@@ -111,6 +124,12 @@
   var LS_ACTIVE = 'xviewer.active';
   var HOSTS = ['https://api.fxtwitter.com', 'https://api.vxtwitter.com'];
   var DEFAULT_ACCOUNTS = ['MrMrs_10_1'];
+  var EXPLORE = '__explore__';
+  var RECOMMENDED = ['WarpsiwaAV','shybabybun','MiaMalkova','EvaElfie','rileyreidx3','skybri_','akaDaniDaniels','kaliroses','brandi_love','AlexisFawx'];
+  var exploreMode = 'popular'; // 'popular' | 'random'
+  var exploreRaw = [];         // all fetched explore posts
+  var exploreCursors = {};     // handle -> next cursor
+  var exploreDone = false;
 
   var $ = function(id){ return document.getElementById(id); };
   var grid = $('grid'), msgBox = $('msg'), tabsEl = $('tabs'),
@@ -126,7 +145,7 @@
   function saveAccounts(){ localStorage.setItem(LS_ACCOUNTS, JSON.stringify(accounts)); }
   var accounts = loadAccounts();
   var active = localStorage.getItem(LS_ACTIVE) || accounts[0];
-  if (accounts.indexOf(active) < 0) active = accounts[0];
+  if (active !== EXPLORE && accounts.indexOf(active) < 0) active = accounts[0];
 
   // per-account feed state
   var feeds = {}; // handle -> {items:[], cursor:null, done:false, loading:false, error:''}
@@ -176,6 +195,34 @@
     });
   }
 
+  function scoreOf(p){ return (p.likes||0) + (p.reposts||0)*2 + (p.replies||0); }
+
+  function postsFromResults(results){
+    var out = [];
+    (results || []).forEach(function(st){
+      var media = (st.media && (st.media.all || [])).slice();
+      if (!media.length && st.media) {
+        media = ((st.media.photos || []).concat(st.media.videos || []));
+      }
+      if (!media.length) return;
+      var tiles = media.map(function(m){
+        var isVideo = m.type === 'video' || !!m.duration;
+        var url = isVideo ? bestVideo(m) : (m.url || '');
+        var thumb = isVideo ? (m.thumbnail_url || '') : (m.url || '');
+        return { type: isVideo ? 'video' : 'photo', url: url,
+                 thumb: thumbUrl(thumb, 'medium'), full: isVideo ? url : thumbUrl(m.url || '', 'orig'),
+                 duration: m.duration || 0 };
+      }).filter(function(t){ return !!t.url; });
+      if (!tiles.length) return;
+      out.push({
+        id: st.id, url: st.url, text: cleanText(st.text),
+        created: st.created_at, likes: st.likes, reposts: st.reposts,
+        replies: st.replies, views: st.views, author: st.author || {}, tiles: tiles
+      });
+    });
+    return out;
+  }
+
   function loadFeed(handle, more){
     var f = feedOf(handle);
     if (f.loading) return Promise.resolve();
@@ -187,27 +234,7 @@
     return chain.then(function(data){
       var results = (data && data.results) || [];
       if (!more) f.items = [];
-      results.forEach(function(st){
-        var media = (st.media && (st.media.all || [])).slice();
-        if (!media.length && st.media) {
-          media = ((st.media.photos || []).concat(st.media.videos || []));
-        }
-        if (!media.length) return;
-        var tiles = media.map(function(m){
-          var isVideo = m.type === 'video' || !!m.duration;
-          var url = isVideo ? bestVideo(m) : (m.url || '');
-          var thumb = isVideo ? (m.thumbnail_url || '') : (m.url || '');
-          return { type: isVideo ? 'video' : 'photo', url: url,
-                   thumb: thumbUrl(thumb, 'medium'), full: isVideo ? url : thumbUrl(m.url || '', 'orig'),
-                   duration: m.duration || 0 };
-        }).filter(function(t){ return !!t.url; });
-        if (!tiles.length) return;
-        f.items.push({
-          id: st.id, url: st.url, text: cleanText(st.text),
-          created: st.created_at, likes: st.likes, reposts: st.reposts,
-          views: st.views, author: st.author || {}, tiles: tiles
-        });
-      });
+      f.items = f.items.concat(postsFromResults(results));
       var cur = data && data.cursor;
       f.cursor = cur ? cur.bottom : null;
       if (!f.cursor || !results.length) f.done = true;
@@ -220,8 +247,73 @@
     });
   }
 
+  function applyExploreItems(){
+    var f = feedOf(EXPLORE);
+    var sorted = exploreRaw.slice().sort(function(a,b){ return scoreOf(b) - scoreOf(a); });
+    if (exploreMode === 'random') {
+      var pool = sorted.slice(0, 50);
+      for (var i = pool.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+      }
+      f.items = pool;
+    } else {
+      f.items = sorted;
+    }
+    f.done = exploreDone;
+  }
+
+  function loadExplore(more){
+    var f = feedOf(EXPLORE);
+    if (f.loading) return Promise.resolve();
+    if (!more && exploreRaw.length) { applyExploreItems(); render(); return Promise.resolve(); }
+    if (!more) { exploreRaw = []; exploreCursors = {}; exploreDone = false; }
+    f.loading = true; f.error = '';
+    render();
+    var jobs = RECOMMENDED.map(function(h){
+      var cur = more ? exploreCursors[h] : null;
+      var p = fetchJson(HOSTS[0] + apiUrl(h, cur));
+      p = p.catch(function(){ return fetchJson(HOSTS[1] + apiUrl(h, cur)); });
+      return p.then(function(data){
+        var results = (data && data.results) || [];
+        var cur2 = data && data.cursor;
+        exploreCursors[h] = cur2 ? cur2.bottom : null;
+        return postsFromResults(results);
+      }).catch(function(){ return []; });
+    });
+    return Promise.all(jobs).then(function(lists){
+      var fresh = [];
+      lists.forEach(function(l){ fresh = fresh.concat(l); });
+      var seen = {};
+      exploreRaw.forEach(function(p){ seen[p.id] = 1; });
+      fresh.forEach(function(p){ if (!seen[p.id]) { seen[p.id] = 1; exploreRaw.push(p); } });
+      exploreDone = RECOMMENDED.every(function(h){ return !exploreCursors[h]; });
+      if (!exploreRaw.length) f.error = 'empty';
+      applyExploreItems();
+    }).catch(function(){
+      f.error = 'load';
+    }).then(function(){
+      f.loading = false;
+      render();
+    });
+  }
+
+  function loadActive(more){
+    if (active === EXPLORE) loadExplore(more); else loadFeed(active, more);
+  }
+
   function renderTabs(){
     tabsEl.innerHTML = '';
+    var eb = document.createElement('button');
+    eb.className = 'tab' + (active === EXPLORE ? ' active' : '');
+    eb.textContent = '🔍 탐색';
+    eb.onclick = function(){
+      if (active === EXPLORE) return;
+      active = EXPLORE; localStorage.setItem(LS_ACTIVE, EXPLORE);
+      renderTabs();
+      if (!feedOf(EXPLORE).items.length && !feedOf(EXPLORE).loading) loadExplore(false); else render();
+    };
+    tabsEl.appendChild(eb);
     accounts.forEach(function(h){
       var b = document.createElement('button');
       b.className = 'tab' + (h === active ? ' active' : '');
@@ -237,7 +329,7 @@
         if (!accounts.length) accounts = DEFAULT_ACCOUNTS.slice();
         if (active === h) active = accounts[0];
         saveAccounts(); localStorage.setItem(LS_ACTIVE, active);
-        renderTabs(); loadFeed(active, false);
+        renderTabs(); loadActive(false);
       };
       b.appendChild(label); b.appendChild(x);
       b.onclick = function(){
@@ -252,15 +344,26 @@
 
   function render(){
     var f = feedOf(active);
-    statusLine.textContent = '@' + active + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '');
+    var isExplore = active === EXPLORE;
+    $('exploreBar').className = isExplore ? 'on' : '';
+    if (isExplore) {
+      statusLine.textContent = '탐색 · ' + (exploreMode === 'random' ? '랜덤' : '인기순') + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '');
+      renderExploreBar();
+    } else {
+      statusLine.textContent = '@' + active + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '');
+    }
     grid.innerHTML = ''; msgBox.innerHTML = '';
     if (f.loading && !f.items.length) {
       msgBox.innerHTML = '<div class="msg">불러오는 중…</div>';
     } else if (f.error === 'load' && !f.items.length) {
-      msgBox.innerHTML = '<div class="msg"><b>불러오지 못했습니다.</b><br>계정명을 확인하거나 잠시 후 다시 시도하세요.<br>비공개 계정이거나 미디어가 없을 수도 있습니다.<br><button id="retryBtn">다시 시도</button></div>';
-      $('retryBtn').onclick = function(){ loadFeed(active, false); };
+      msgBox.innerHTML = isExplore
+        ? '<div class="msg"><b>탐색 결과를 불러오지 못했습니다.</b><br>잠시 후 다시 시도하세요.<br><button id="retryBtn">다시 시도</button></div>'
+        : '<div class="msg"><b>불러오지 못했습니다.</b><br>계정명을 확인하거나 잠시 후 다시 시도하세요.<br>비공개 계정이거나 미디어가 없을 수도 있습니다.<br><button id="retryBtn">다시 시도</button></div>';
+      $('retryBtn').onclick = function(){ loadActive(false); };
     } else if (f.error === 'empty' && !f.items.length) {
-      msgBox.innerHTML = '<div class="msg"><b>미디어 게시물이 없습니다.</b><br>이 계정에는 사진·영상 게시물이 없거나<br>불러올 수 없습니다.</div>';
+      msgBox.innerHTML = isExplore
+        ? '<div class="msg"><b>탐색 결과가 없습니다.</b><br>잠시 후 다시 시도하세요.</div>'
+        : '<div class="msg"><b>미디어 게시물이 없습니다.</b><br>이 계정에는 사진·영상 게시물이 없거나<br>불러올 수 없습니다.</div>';
     } else if (!f.items.length) {
       msgBox.innerHTML = '<div class="msg">피드가 비어 있습니다.</div>';
     }
@@ -288,9 +391,9 @@
         grid.appendChild(d);
       });
     });
-    moreBtn.style.display = (f.items.length && !f.done) ? '' : 'none';
+    moreBtn.style.display = (f.items.length && (!f.done || (isExplore && exploreMode === 'random'))) ? '' : 'none';
     moreBtn.disabled = f.loading;
-    moreBtn.textContent = f.loading ? '불러오는 중…' : '더 보기';
+    moreBtn.textContent = f.loading ? '불러오는 중…' : (isExplore && exploreMode === 'random' ? '다시 섞기' : '더 보기');
   }
 
   // viewer
@@ -350,6 +453,48 @@
   viewer.addEventListener('click', function(e){ if (e.target === viewer) closeViewer(); });
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeViewer(); });
 
+  function renderExploreBar(){
+    var bar = $('exploreBar');
+    bar.innerHTML = '';
+    var row = document.createElement('div'); row.className = 'mode-row';
+    [['popular','🔥 인기순'], ['random','🎲 랜덤']].forEach(function(pair){
+      var b = document.createElement('button');
+      b.className = 'mode-btn' + (exploreMode === pair[0] ? ' active' : '');
+      b.textContent = pair[1];
+      b.onclick = function(){
+        if (exploreMode === pair[0]) return;
+        exploreMode = pair[0];
+        applyExploreItems(); render();
+      };
+      row.appendChild(b);
+    });
+    bar.appendChild(row);
+    var lab = document.createElement('div'); lab.className = 'rec-label';
+    lab.textContent = '추천 계정 · 좋아요·리트윗·댓글 많은 글 위주 · +를 누르면 내 계정에 추가됩니다';
+    bar.appendChild(lab);
+    var chips = document.createElement('div'); chips.className = 'rec-chips';
+    RECOMMENDED.forEach(function(h){
+      var c = document.createElement('span'); c.className = 'rec-chip';
+      var t = document.createElement('span'); t.textContent = '@' + h;
+      var b = document.createElement('button');
+      if (accounts.indexOf(h) >= 0) {
+        b.textContent = '✓ 추가됨'; b.className = 'added'; b.disabled = true;
+      } else {
+        b.textContent = '+ 추가';
+        b.onclick = function(){ addAccountHandle(h); };
+      }
+      c.appendChild(t); c.appendChild(b); chips.appendChild(c);
+    });
+    bar.appendChild(chips);
+  }
+
+  function addAccountHandle(h){
+    h = (h || '').trim().replace(/^@/, '');
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(h)) return;
+    if (accounts.indexOf(h) < 0) { accounts.push(h); saveAccounts(); }
+    renderTabs(); render();
+  }
+
   // actions
   function addAccount(){
     var h = $('handleInput').value.trim().replace(/^@/, '');
@@ -363,11 +508,17 @@
   $('addBtn').onclick = addAccount;
   $('handleInput').addEventListener('keydown', function(e){ if (e.key === 'Enter') addAccount(); });
   $('refreshBtn').onclick = function(){
+    if (active === EXPLORE) {
+      exploreRaw = []; exploreCursors = {}; exploreDone = false;
+      feedOf(EXPLORE).items = []; feedOf(EXPLORE).done = false;
+      loadExplore(false);
+      return;
+    }
     var f = feedOf(active);
     f.items = []; f.cursor = null; f.done = false;
     loadFeed(active, false);
   };
-  moreBtn.onclick = function(){ loadFeed(active, true); };
+  moreBtn.onclick = function(){ loadActive(true); };
 
   // service worker (works when hosted on a proper static host; may fail on temporary file links)
   if ('serviceWorker' in navigator) {
@@ -375,7 +526,7 @@
   }
 
   renderTabs();
-  loadFeed(active, false);
+  if (active === EXPLORE) loadExplore(false); else loadFeed(active, false);
 })();
 </script>
 </body>
