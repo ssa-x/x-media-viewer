@@ -212,6 +212,15 @@
     });
   }
 
+  function sleep(ms){ return new Promise(function(res){ setTimeout(res, ms); }); }
+  // 미러가 간헐적으로 404를 반환해서, 실패하면 잠깐 기다렸다가 다시 시도
+  function fetchWithRetry(url, tries, delay){
+    return fetchJson(url).catch(function(err){
+      if (tries <= 1) throw err;
+      return sleep(delay || 700).then(function(){ return fetchWithRetry(url, tries - 1, (delay || 700) * 2); });
+    });
+  }
+
   function scoreOf(p){ return (p.likes||0) + (p.reposts||0)*2 + (p.replies||0); }
 
   function postsFromResults(results){
@@ -246,9 +255,9 @@
     if (f.loading) return Promise.resolve();
     f.loading = true; f.error = '';
     render();
-    var chain = fetchJson(HOSTS[0] + apiUrl(handle, more ? f.cursor : null));
+    var chain = fetchWithRetry(HOSTS[0] + apiUrl(handle, more ? f.cursor : null), 4, 700);
     // fallback host on failure
-    chain = chain.catch(function(){ return fetchJson(HOSTS[1] + apiUrl(handle, more ? f.cursor : null)); });
+    chain = chain.catch(function(){ return fetchWithRetry(HOSTS[1] + apiUrl(handle, more ? f.cursor : null), 2, 700); });
     return chain.then(function(data){
       var results = (data && data.results) || [];
       if (!more) f.items = [];
@@ -281,18 +290,20 @@
     f.done = exploreDone;
   }
 
-  function loadExplore(more){
+  function loadExplore(more, force){
     var f = feedOf(EXPLORE);
     if (f.loading) return Promise.resolve();
-    if (!more && exploreRaw.length) { applyExploreItems(); render(); return Promise.resolve(); }
-    if (!more) { exploreRaw = []; exploreCursors = {}; exploreDone = false; }
+    if (!more && !force && exploreRaw.length) { applyExploreItems(); render(); return Promise.resolve(); }
+    if (!more) { exploreCursors = {}; exploreDone = false; }
     f.loading = true; f.error = '';
     render();
+    var anyOk = false;
     var jobs = RECOMMENDED.map(function(h){
       var cur = more ? exploreCursors[h] : null;
-      var p = fetchJson(HOSTS[0] + apiUrl(h, cur));
-      p = p.catch(function(){ return fetchJson(HOSTS[1] + apiUrl(h, cur)); });
+      var p = fetchWithRetry(HOSTS[0] + apiUrl(h, cur), 3, 700);
+      p = p.catch(function(){ return fetchWithRetry(HOSTS[1] + apiUrl(h, cur), 1, 0); });
       return p.then(function(data){
+        anyOk = true;
         var results = (data && data.results) || [];
         var cur2 = data && data.cursor;
         exploreCursors[h] = cur2 ? cur2.bottom : null;
@@ -302,11 +313,19 @@
     return Promise.all(jobs).then(function(lists){
       var fresh = [];
       lists.forEach(function(l){ fresh = fresh.concat(l); });
-      var seen = {};
-      exploreRaw.forEach(function(p){ seen[p.id] = 1; });
-      fresh.forEach(function(p){ if (!seen[p.id]) { seen[p.id] = 1; exploreRaw.push(p); } });
+      if (!more) {
+        if (fresh.length) {
+          var seen2 = {};
+          exploreRaw = [];
+          fresh.forEach(function(p){ if (!seen2[p.id]) { seen2[p.id] = 1; exploreRaw.push(p); } });
+        }
+      } else {
+        var seen = {};
+        exploreRaw.forEach(function(p){ seen[p.id] = 1; });
+        fresh.forEach(function(p){ if (!seen[p.id]) { seen[p.id] = 1; exploreRaw.push(p); } });
+      }
       exploreDone = RECOMMENDED.every(function(h){ return !exploreCursors[h]; });
-      if (!exploreRaw.length) f.error = 'empty';
+      if (!exploreRaw.length) f.error = anyOk ? 'empty' : 'load';
       applyExploreItems();
     }).catch(function(){
       f.error = 'load';
@@ -570,14 +589,11 @@
   $('addBtn').onclick = addAccount;
   $('handleInput').addEventListener('keydown', function(e){ if (e.key === 'Enter') addAccount(); });
   $('refreshBtn').onclick = function(){
+    // 새로고침해도 기존 게시물은 그대로 두고, 새 데이터가 오면 교체
     if (active === EXPLORE) {
-      exploreRaw = []; exploreCursors = {}; exploreDone = false;
-      feedOf(EXPLORE).items = []; feedOf(EXPLORE).done = false;
-      loadExplore(false);
+      loadExplore(false, true);
       return;
     }
-    var f = feedOf(active);
-    f.items = []; f.cursor = null; f.done = false;
     loadFeed(active, false);
   };
   moreBtn.onclick = function(){ loadActive(true); };
