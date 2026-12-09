@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0a10">
+<meta name="referrer" content="no-referrer">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -445,6 +446,7 @@
       var v = document.createElement('video');
       v.controls = true; v.autoplay = true; v.loop = true;
       v.playsInline = true; v.preload = 'auto'; v.muted = true;
+      v.referrerPolicy = 'no-referrer';
       v.poster = t.thumb;
       var urls = (t.urls && t.urls.length ? t.urls : [t.url]).slice();
       var ui = 0, playBtn = null, errBox = null;
