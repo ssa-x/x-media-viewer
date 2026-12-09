@@ -134,7 +134,7 @@
   var DEFAULT_ACCOUNTS = ['MrMrs_10_1','MrMrs14224'];
   var EXPLORE = '__explore__';
   var RECOMMENDED = ['MrMrs_10_1','MrMrs14224','WarpsiwaAV','fukada0318','yua_mikami','Saika_Kawakita','Kana_Momonogi','hatano_yui','unpai3','ashleyaokii','aimi__rika','shanjun_12138','mashiro__sana','yumikazama','ohananon_cmore','yuyu_chan22','misumi_nene','momozono_rena','Ririko_kinosita','ozaki_erika330','ituki_yukimura','kawagoeniko','murakami_yuka_','kanna_misaki','kurumi__sakura','himesaki__hana','harunanoa1113','hanamorikaho','ako_kimu','hibiki0221','ao_i_suzu','remu19971203','mayukiito','Mizuharamisono','_tojo_natsu','aoi__ibuki','waifupupu','SpicygumL','nicoledoshi','JadeKushXIII','connperignon','yui_xin_tw','sukisinxx','kerziiiiiiiii','amysex123','xxapple_e2','bomistry2022','misscjmilesx','sexythangyang','baybekimchi','aroomikim','daintybabyelle','kittylixo','kalinaryu','soliitxa','caroandlace','atlaseuu','melodymoonxxx','kitalovexoxo','stepgf','dollywinks','sooyensu','Tomine_Hinako','tadai_mahiro','marica_1029','NAGAIMARIAA','Kana__kusakabe','suehiro_jun','miumiu__mirai','rui_shido','yoshiimiki1998','aimu_kuroki','reinasawada_126','yuuri_adachi','kaorupryde','kiki_ddds','yunatamago_zz','ggsonlyxx','clubnamiko','mistresshinako','asianwifeb','ssrpeach','nana_taipei','chin_yi19961215','train4789','littlesshine_','ms_euryale','sexcat07'];
-  var exploreMode = 'popular'; // 'popular' | 'random'
+  var exploreMode = 'popular'; // 'popular' | 'random' | 'time'
   var exploreRaw = [];         // all fetched explore posts
   var exploreCursors = {};     // handle -> next cursor
   var exploreDone = false;
@@ -335,6 +335,8 @@
     return out;
   }
 
+  function timeOf(p){ var t = Date.parse(p.created); return isNaN(t) ? 0 : t; }
+
   function applyExploreItems(append){
     var f = feedOf(EXPLORE);
     var sorted = exploreRaw.slice().sort(function(a,b){ return scoreOf(b) - scoreOf(a); });
@@ -360,6 +362,11 @@
         var j = Math.floor(Math.random() * (i + 1));
         var tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp;
       }
+      f.items = mergeWithGap(rest, ownPicked, 4);
+    } else if (exploreMode === 'time') {
+      // 시간순: 최신 글 위주. 본인 글은 시간·인기도를 무시하고 간격을 두고 삽입
+      ownPicked = pickOwnPosts(5);
+      rest = exploreRaw.slice().sort(function(a,b){ return timeOf(b) - timeOf(a); }).filter(function(p){ return !isOwnPost(p); });
       f.items = mergeWithGap(rest, ownPicked, 4);
     } else {
       // 인기순: 점수 내림차순 유지 + 본인 글은 간격을 두고 삽입
@@ -463,7 +470,8 @@
     var isExplore = active === EXPLORE;
     $('exploreBar').className = isExplore ? 'on' : '';
     if (isExplore) {
-      statusLine.textContent = '탐색 · ' + (exploreMode === 'random' ? '랜덤' : '인기순') + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '');
+      var modeName = exploreMode === 'random' ? '랜덤' : exploreMode === 'time' ? '시간순' : '인기순';
+      statusLine.textContent = '탐색 · ' + modeName + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '');
       renderExploreBar();
     } else {
       statusLine.textContent = '@' + active + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '');
@@ -657,7 +665,7 @@
     var bar = $('exploreBar');
     bar.innerHTML = '';
     var row = document.createElement('div'); row.className = 'mode-row';
-    [['popular','🔥 인기순'], ['random','🎲 랜덤']].forEach(function(pair){
+    [['time','🕐 시간순'], ['popular','🔥 인기순'], ['random','🎲 랜덤']].forEach(function(pair){
       var b = document.createElement('button');
       b.className = 'mode-btn' + (exploreMode === pair[0] ? ' active' : '');
       b.textContent = pair[1];
@@ -670,7 +678,9 @@
     });
     bar.appendChild(row);
     var lab = document.createElement('div'); lab.className = 'rec-label';
-    lab.textContent = '좋아요·리트윗·댓글 많은 글 위주';
+    lab.textContent = exploreMode === 'time' ? '최신 글 위주'
+      : exploreMode === 'random' ? '점수 상위 글 중에서 무작위'
+      : '좋아요·리트윗·댓글 많은 글 위주';
     bar.appendChild(lab);
   }
 
