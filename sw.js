@@ -1,5 +1,5 @@
-/* X 미디어 뷰어 — 서비스 워커: 앱 셸만 오프라인 캐시 */
-const CACHE = 'xviewer-v1';
+/* X 미디어 뷰어 — 서비스 워커: 앱 셸 오프라인 캐시 (v2: index.html은 네트워크 우선) */
+const CACHE = 'xviewer-v2';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -21,7 +21,18 @@ self.addEventListener('fetch', (e) => {
       || url.hostname.includes('twimg.com') || url.hostname.includes('x.com')) {
     return;
   }
-  // 앱 셸은 캐시 우선, 없으면 네트워크
+  // index.html은 네트워크 우선 (업데이트가 바로 반영되게), 실패하면 캐시
+  if (url.pathname === '/' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/x-media-viewer/')) {
+    e.respondWith(
+      fetch(e.request).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+        return res;
+      }).catch(() => caches.match(e.request))
+    );
+    return;
+  }
+  // 나머지 앱 셸은 캐시 우선, 없으면 네트워크
   e.respondWith(
     caches.match(e.request).then((hit) => hit || fetch(e.request))
   );
