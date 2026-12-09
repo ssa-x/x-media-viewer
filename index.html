@@ -49,6 +49,8 @@
   .more-wrap { text-align:center; padding:18px 0 8px; }
   .btn-more { background:var(--card); color:var(--text); border:1px solid var(--line); padding:12px 28px; }
   .btn-more:disabled { opacity:.4; }
+  #toTop { position:fixed; right:16px; bottom:16px; z-index:30; width:52px; height:52px; border-radius:50%; background:rgba(40,40,54,.92); color:#fff; font-size:20px; line-height:1; box-shadow:0 4px 14px rgba(0,0,0,.5); display:none; align-items:center; justify-content:center; border:1px solid var(--line); }
+  #toTop.show { display:flex; }
   footer { text-align:center; color:var(--muted); font-size:12px; padding:24px 16px 8px; line-height:1.7; }
   /* explore */
   #exploreBar { display:none; padding:12px 16px 0; }
@@ -107,6 +109,8 @@
 
 <footer>이 앱은 본인이 추가한 계정과 탐색 탭의 추천 계정의 공개 미디어만 보여줍니다.<br>데이터는 기기에 저장되지 않고, 계정 목록만 내 폰에 저장됩니다.</footer>
 
+<button id="toTop" aria-label="맨 위로">▲</button>
+
 <div id="viewer">
   <div class="v-top">
     <div class="who" id="vWho"></div>
@@ -129,7 +133,7 @@
   var HOSTS = ['https://api.fxtwitter.com', 'https://api.vxtwitter.com'];
   var DEFAULT_ACCOUNTS = ['MrMrs_10_1','MrMrs14224'];
   var EXPLORE = '__explore__';
-  var RECOMMENDED = ['MrMrs_10_1','MrMrs14224','WarpsiwaAV','shybabybun','MiaMalkova','EvaElfie','rileyreidx3','skybri_','akaDaniDaniels','kaliroses','brandi_love','AlexisFawx'];
+  var RECOMMENDED = ['MrMrs_10_1','MrMrs14224','WarpsiwaAV','fukada0318','yua_mikami','Saika_Kawakita','Kana_Momonogi','hatano_yui','unpai3','ashleyaokii','aimi__rika','shanjun_12138'];
   var exploreMode = 'popular'; // 'popular' | 'random'
   var exploreRaw = [];         // all fetched explore posts
   var exploreCursors = {};     // handle -> next cursor
@@ -275,18 +279,44 @@
     });
   }
 
+  // 사용자 본인 계정(@MrMrs_10_1, @MrMrs14224) 글인지 확인
+  function isOwnPost(p){
+    var sn = (p.author && p.author.screen_name) || '';
+    if (!sn && p.url) {
+      var m = p.url.match(/x\.com\/([^\/]+)/);
+      if (m) sn = m[1];
+    }
+    return !!sn && DEFAULT_ACCOUNTS.indexOf(sn) >= 0;
+  }
+
   function applyExploreItems(){
     var f = feedOf(EXPLORE);
     var sorted = exploreRaw.slice().sort(function(a,b){ return scoreOf(b) - scoreOf(a); });
     if (exploreMode === 'random') {
       var pool = sorted.slice(0, 50);
+      var seen = {};
+      pool.forEach(function(p){ seen[p.id] = 1; });
+      // 사용자 본인 계정 글은 점수와 무관하게 항상 랜덤 풀에 포함
+      exploreRaw.forEach(function(p){
+        if (isOwnPost(p) && !seen[p.id]) {
+          seen[p.id] = 1;
+          pool.push(p);
+        }
+      });
       for (var i = pool.length - 1; i > 0; i--) {
         var j = Math.floor(Math.random() * (i + 1));
         var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
       }
       f.items = pool;
     } else {
-      f.items = sorted;
+      // 인기순: 점수 내림차순 유지 + 내 계정 글은 무작위 위치에 삽입
+      var rest = [], own = [];
+      sorted.forEach(function(p){ (isOwnPost(p) ? own : rest).push(p); });
+      own.forEach(function(p){
+        var pos = Math.floor(Math.random() * (rest.length + 1));
+        rest.splice(pos, 0, p);
+      });
+      f.items = rest;
     }
     f.done = exploreDone;
   }
@@ -553,22 +583,8 @@
     });
     bar.appendChild(row);
     var lab = document.createElement('div'); lab.className = 'rec-label';
-    lab.textContent = '추천 계정 · 좋아요·리트윗·댓글 많은 글 위주 · +를 누르면 내 계정에 추가됩니다';
+    lab.textContent = '좋아요·리트윗·댓글 많은 글 위주';
     bar.appendChild(lab);
-    var chips = document.createElement('div'); chips.className = 'rec-chips';
-    RECOMMENDED.forEach(function(h){
-      var c = document.createElement('span'); c.className = 'rec-chip';
-      var t = document.createElement('span'); t.textContent = '@' + h;
-      var b = document.createElement('button');
-      if (accounts.indexOf(h) >= 0) {
-        b.textContent = '✓ 추가됨'; b.className = 'added'; b.disabled = true;
-      } else {
-        b.textContent = '+ 추가';
-        b.onclick = function(){ addAccountHandle(h); };
-      }
-      c.appendChild(t); c.appendChild(b); chips.appendChild(c);
-    });
-    bar.appendChild(chips);
   }
 
   function addAccountHandle(h){
@@ -599,6 +615,13 @@
     loadFeed(active, false);
   };
   moreBtn.onclick = function(){ loadActive(true); };
+
+  // 맨 위로 가기 버튼: 600px 이상 내렸을 때만 표시
+  var toTopBtn = $('toTop');
+  window.addEventListener('scroll', function(){
+    toTopBtn.classList.toggle('show', window.scrollY > 600);
+  }, {passive: true});
+  toTopBtn.onclick = function(){ window.scrollTo({top: 0, behavior: 'smooth'}); };
 
   // service worker (works when hosted on a proper static host; may fail on temporary file links)
   if ('serviceWorker' in navigator) {
