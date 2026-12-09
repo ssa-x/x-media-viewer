@@ -46,7 +46,7 @@
   .msg { text-align:center; color:var(--muted); padding:48px 20px; font-size:15px; line-height:1.7; }
   .msg b { color:var(--text); }
   .msg button { margin-top:14px; background:var(--accent); color:#fff; padding:10px 18px; }
-  .more-wrap { text-align:center; padding:18px 0 8px; }
+  .more-wrap { display:flex; justify-content:center; gap:10px; text-align:center; padding:18px 0 8px; }
   .btn-more { background:var(--card); color:var(--text); border:1px solid var(--line); padding:12px 28px; }
   .btn-more:disabled { opacity:.4; }
   #toTop { position:fixed; right:16px; bottom:16px; z-index:30; height:44px; padding:0 18px; border-radius:999px; background:rgba(40,40,54,.92); color:#fff; font-size:15px; font-weight:700; line-height:1; box-shadow:0 4px 14px rgba(0,0,0,.5); display:none; align-items:center; justify-content:center; border:1px solid var(--line); }
@@ -105,7 +105,7 @@
 
 <main id="grid"></main>
 <div id="msg"></div>
-<div class="more-wrap"><button class="btn-more" id="moreBtn" style="display:none">더 보기</button></div>
+<div class="more-wrap"><button class="btn-more" id="moreBtn" style="display:none">더 보기</button><button class="btn-more" id="moreBtn2" style="display:none">더보기</button></div>
 
 <footer>이 앱은 본인이 추가한 계정과 탐색 탭의 추천 계정의 공개 미디어만 보여줍니다.<br>데이터는 기기에 저장되지 않고, 계정 목록만 내 폰에 저장됩니다.</footer>
 
@@ -141,7 +141,7 @@
 
   var $ = function(id){ return document.getElementById(id); };
   var grid = $('grid'), msgBox = $('msg'), tabsEl = $('tabs'),
-      statusLine = $('statusLine'), moreBtn = $('moreBtn');
+      statusLine = $('statusLine'), moreBtn = $('moreBtn'), moreBtn2 = $('moreBtn2');
 
   function loadAccounts(){
     try {
@@ -299,8 +299,9 @@
   }
 
   // 본인 글은 최대 5개만 무작위로 뽑기 (탐색 노출 비중 축소)
-  function pickOwnPosts(max){
-    var own = exploreRaw.filter(isOwnPost);
+  // exclude: 이미 화면에 보여준 글 id 집합 (더보기에서 중복 방지)
+  function pickOwnPosts(max, exclude){
+    var own = exploreRaw.filter(isOwnPost).filter(function(p){ return !exclude || !exclude[p.id]; });
     for (var i = own.length - 1; i > 0; i--) {
       var j = Math.floor(Math.random() * (i + 1));
       var tmp = own[i]; own[i] = own[j]; own[j] = tmp;
@@ -334,12 +335,26 @@
     return out;
   }
 
-  function applyExploreItems(){
+  function applyExploreItems(append){
     var f = feedOf(EXPLORE);
     var sorted = exploreRaw.slice().sort(function(a,b){ return scoreOf(b) - scoreOf(a); });
-    var ownPicked = pickOwnPosts(5);
-    var rest;
+    var ownPicked, rest;
     if (exploreMode === 'random') {
+      if (append && f.items.length) {
+        // 더보기: 이미 보여준 글은 그대로 두고, 아직 안 본 글 중 점수 상위 50개를 섞어 아래에 붙이기
+        var shown = {};
+        f.items.forEach(function(p){ shown[p.id] = 1; });
+        rest = sorted.filter(function(p){ return !isOwnPost(p) && !shown[p.id]; }).slice(0, 50);
+        for (var i = rest.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1));
+          var tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp;
+        }
+        ownPicked = pickOwnPosts(5, shown);
+        f.items = f.items.concat(mergeWithGap(rest, ownPicked, 4));
+        f.done = exploreDone;
+        return;
+      }
+      ownPicked = pickOwnPosts(5);
       rest = sorted.slice(0, 50).filter(function(p){ return !isOwnPost(p); });
       for (var i = rest.length - 1; i > 0; i--) {
         var j = Math.floor(Math.random() * (i + 1));
@@ -348,13 +363,14 @@
       f.items = mergeWithGap(rest, ownPicked, 4);
     } else {
       // 인기순: 점수 내림차순 유지 + 본인 글은 간격을 두고 삽입
+      ownPicked = pickOwnPosts(5);
       rest = sorted.filter(function(p){ return !isOwnPost(p); });
       f.items = mergeWithGap(rest, ownPicked, 4);
     }
     f.done = exploreDone;
   }
 
-  function loadExplore(more, force){
+  function loadExplore(more, force, append){
     var f = feedOf(EXPLORE);
     if (f.loading) return Promise.resolve();
     if (!more && !force && exploreRaw.length) { applyExploreItems(); render(); return Promise.resolve(); }
@@ -390,7 +406,7 @@
       }
       exploreDone = RECOMMENDED.every(function(h){ return !exploreCursors[h]; });
       if (!exploreRaw.length) f.error = anyOk ? 'empty' : 'load';
-      applyExploreItems();
+      applyExploreItems(append);
     }).catch(function(){
       f.error = 'load';
     }).then(function(){
@@ -494,6 +510,11 @@
     moreBtn.style.display = (f.items.length && (!f.done || (isExplore && exploreMode === 'random'))) ? '' : 'none';
     moreBtn.disabled = f.loading;
     moreBtn.textContent = f.loading ? '불러오는 중…' : (isExplore && exploreMode === 'random' ? '다시 섞기' : '더 보기');
+    // 더보기 버튼: 탐색 랜덤에서만, 글 있고 아직 가져올 페이지가 남았을 때
+    var showMore2 = isExplore && exploreMode === 'random' && !!f.items.length && !f.done;
+    moreBtn2.style.display = showMore2 ? '' : 'none';
+    moreBtn2.disabled = f.loading;
+    moreBtn2.textContent = f.loading ? '불러오는 중…' : '더보기';
   }
 
   // viewer
@@ -648,6 +669,8 @@
     loadFeed(active, false);
   };
   moreBtn.onclick = function(){ loadActive(true); };
+  // 랜덤 더보기: 다음 페이지를 가져와 이미 본 글 아래에 섞어 붙이기
+  moreBtn2.onclick = function(){ if (active === EXPLORE && exploreMode === 'random') loadExplore(true, false, true); };
 
   // 맨 위로 가기 버튼: 600px 이상 내렸을 때만 표시
   var toTopBtn = $('toTop');
