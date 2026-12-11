@@ -136,6 +136,9 @@
   var RECOMMENDED = ['MrMrs_10_1','MrMrs14224','WarpsiwaAV','fukada0318','yua_mikami','Saika_Kawakita','Kana_Momonogi','hatano_yui','unpai3','ashleyaokii','aimi__rika','shanjun_12138','mashiro__sana','yumikazama','ohananon_cmore','yuyu_chan22','misumi_nene','momozono_rena','Ririko_kinosita','ozaki_erika330','ituki_yukimura','kawagoeniko','murakami_yuka_','kanna_misaki','kurumi__sakura','himesaki__hana','harunanoa1113','hanamorikaho','ako_kimu','hibiki0221','ao_i_suzu','remu19971203','mayukiito','Mizuharamisono','_tojo_natsu','aoi__ibuki','waifupupu','SpicygumL','nicoledoshi','JadeKushXIII','connperignon','yui_xin_tw','sukisinxx','kerziiiiiiiii','amysex123','xxapple_e2','bomistry2022','misscjmilesx','sexythangyang','aroomikim','daintybabyelle','kittylixo','kalinaryu','soliitxa','caroandlace','atlaseuu','melodymoonxxx','kitalovexoxo','stepgf','dollywinks','sooyensu','Tomine_Hinako','tadai_mahiro','NAGAIMARIAA','Kana__kusakabe','suehiro_jun','miumiu__mirai','rui_shido','yoshiimiki1998','aimu_kuroki','reinasawada_126','yuuri_adachi','kiki_ddds','yunatamago_zz','ggsonlyxx','clubnamiko','mistresshinako','asianwifeb','ssrpeach','nana_taipei','chin_yi19961215','train4789','littlesshine_','ms_euryale','sexcat07','disney_coupl','mikacouple','gparktell','miomia0','tteogip2','Chae_2ra','songah86','hikikomori0318','odang6969','sweetsweet119','banybany0608','chobobubu','hearbkid','BanaCouple','som2couple','secretgardenhk','Secret14566328','reallyrealVO','kimyang_x','tikitaka_cp','sang8149','balveni_CP','Mjmj696969','ptstocking','hattulove','Sweatcoupl61841','eva230s','officeladyth','hkdaddysgirl','crazylindaya','ellaqueenlook','ashisyourlove','arieliserser','mionhazuki','yuusakura0402','nidonenko','ruri_lapisl','alice12190216','kombinichan','bu_ivv','Hitomi_official','maeno_cmore','mina_rio','cocoro_smile00','kaseifunoako','mochipaipai','babyaoko','kawana_misuzu','ma_channo','miroku_sis','izumi_3s','RI___RU_ru','hiyohiyoclub','itsakidearest','sakuya_nikochan','littlemissmarijp','rarsarasan','akopai','meru0427hh','hamham_sk','saksaksaksack','foggycattt','otsu_alice1219','yuachan_of','anriokita','japanesebambi','pchan030'];
   // 탐색 모드는 새로고침(당겨서 새로고침 포함) 후에도 유지되도록 저장
   var exploreMode = (function(){ var m = localStorage.getItem('xviewer.exploreMode'); return (m === 'random' || m === 'time') ? m : 'popular'; })(); // 'popular' | 'random' | 'time'
+  // 탐색 표시 개수: 인기순/시간순 100개씩, 랜덤 50개씩 더보기로 늘림
+  function explorePageSize(){ return exploreMode === 'random' ? 50 : 100; }
+  var exploreShown = 0;
   var exploreRaw = [];         // all fetched explore posts
   var exploreCursors = {};     // handle -> next cursor
   var exploreDone = false;
@@ -433,7 +436,8 @@
     var f = feedOf(EXPLORE);
     if (f.loading) return Promise.resolve();
     if (!more && !force && exploreRaw.length) { applyExploreItems(); render(); return Promise.resolve(); }
-    if (!more) { exploreCursors = {}; exploreDone = false; }
+    if (!more) { exploreCursors = {}; exploreDone = false; exploreShown = explorePageSize(); }
+    else if (exploreMode === 'random' && !append) { exploreShown = explorePageSize(); } // 다시 섞기
     f.loading = true; f.error = '';
     var doneCount = 0;
     f.progress = '0/' + RECOMMENDED.length;
@@ -547,7 +551,7 @@
     var staleNote = (f.error === 'stale') ? ' · 불러오기 실패, 캐시된 글' : '';
     if (isExplore) {
       var modeName = exploreMode === 'random' ? '랜덤' : exploreMode === 'time' ? '시간순' : '인기순';
-      statusLine.textContent = '탐색 · ' + modeName + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '') + staleNote;
+      statusLine.textContent = '탐색 · ' + modeName + (f.items.length ? ' · 미디어 ' + Math.min(exploreShown, f.items.length) + '/' + f.items.length + '개' : '') + staleNote;
       renderExploreBar();
     } else {
       statusLine.textContent = displayName(active) + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '') + staleNote;
@@ -568,7 +572,8 @@
     } else if (!f.items.length) {
       msgBox.innerHTML = '<div class="msg">피드가 비어 있습니다.</div>';
     }
-    f.items.forEach(function(post, pi){
+    var shownItems = isExplore ? f.items.slice(0, exploreShown) : f.items;
+    shownItems.forEach(function(post, pi){
       post.tiles.forEach(function(t, ti){
         var d = document.createElement('div');
         d.className = 'tile';
@@ -592,11 +597,16 @@
         grid.appendChild(d);
       });
     });
-    moreBtn.style.display = (f.items.length && (!f.done || (isExplore && exploreMode === 'random'))) ? '' : 'none';
+    // 탐색 인기순/시간순: 보여줄 글이 남았거나 가져올 페이지가 남았을 때. 랜덤: 다시 섞기용으로 글이 있을 때.
+    var canReveal = isExplore && exploreShown < f.items.length;
+    var showMore = isExplore
+      ? (exploreMode === 'random' ? !!f.items.length : (canReveal || !f.done))
+      : (!!f.items.length && !f.done);
+    moreBtn.style.display = showMore ? '' : 'none';
     moreBtn.disabled = f.loading;
     moreBtn.textContent = f.loading ? '불러오는 중…' : (isExplore && exploreMode === 'random' ? '다시 섞기' : '더 보기');
-    // 더보기 버튼: 탐색 랜덤에서만, 글 있고 아직 가져올 페이지가 남았을 때
-    var showMore2 = isExplore && exploreMode === 'random' && !!f.items.length && !f.done;
+    // 더보기 버튼: 탐색 랜덤에서만, 보여줄 글이 남았거나 가져올 페이지가 남았을 때
+    var showMore2 = isExplore && exploreMode === 'random' && !!f.items.length && (canReveal || !f.done);
     moreBtn2.style.display = showMore2 ? '' : 'none';
     moreBtn2.disabled = f.loading;
     moreBtn2.textContent = f.loading ? '불러오는 중…' : '더보기';
@@ -750,6 +760,7 @@
         if (exploreMode === pair[0]) return;
         exploreMode = pair[0];
         localStorage.setItem('xviewer.exploreMode', exploreMode);
+        exploreShown = explorePageSize();
         applyExploreItems(); render();
       };
       row.appendChild(b);
@@ -793,9 +804,43 @@
       btn.textContent = '↻ 새로고침';
     });
   };
-  moreBtn.onclick = function(){ loadActive(true); };
+  // 탐색 인기순/시간순 더보기: 보여줄 글이 남았으면 100개 더 펼치고, 다 보여줬으면 다음 페이지를 가져온 뒤 100개 더 펼침
+  moreBtn.onclick = function(){
+    if (active === EXPLORE && exploreMode !== 'random') {
+      var f = feedOf(EXPLORE);
+      if (exploreShown < f.items.length) {
+        exploreShown = Math.min(exploreShown + 100, f.items.length);
+        render();
+      } else {
+        var before = f.items.length;
+        loadExplore(true).then(function(){
+          var f2 = feedOf(EXPLORE);
+          if (f2.items.length > before) exploreShown = Math.min(exploreShown + 100, f2.items.length);
+          render();
+        });
+      }
+      return;
+    }
+    loadActive(true);
+  };
   // 랜덤 더보기: 다음 페이지를 가져와 이미 본 글 아래에 섞어 붙이기
-  moreBtn2.onclick = function(){ if (active === EXPLORE && exploreMode === 'random') loadExplore(true, false, true); };
+  // 랜덤 더보기: 보여줄 글이 남았으면 50개 더 펼치고, 다 보여줬으면 다음 페이지를 가져온 뒤 50개 더 펼침
+  moreBtn2.onclick = function(){
+    if (active === EXPLORE && exploreMode === 'random') {
+      var f = feedOf(EXPLORE);
+      if (exploreShown < f.items.length) {
+        exploreShown = Math.min(exploreShown + 50, f.items.length);
+        render();
+      } else {
+        var before = f.items.length;
+        loadExplore(true, false, true).then(function(){
+          var f2 = feedOf(EXPLORE);
+          if (f2.items.length > before) exploreShown = Math.min(exploreShown + 50, f2.items.length);
+          render();
+        });
+      }
+    }
+  };
 
   // 맨 위로 가기 버튼: 600px 이상 내렸을 때만 표시
   var toTopBtn = $('toTop');
