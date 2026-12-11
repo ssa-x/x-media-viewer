@@ -153,14 +153,11 @@
   }
   function saveAccounts(){ localStorage.setItem(LS_ACCOUNTS, JSON.stringify(accounts)); }
   var accounts = loadAccounts();
-  // 기본 계정은 처음 한 번만 기존 저장 목록에 합쳐서 저장 (지우면 다시 안 생김)
+  // 기본 계정(@MrMrs_10_1, @MrMrs14224)은 앱에서 삭제할 수 없으므로, 저장 목록에 없으면 항상 다시 합침
   try {
-    if (!localStorage.getItem('xviewer.defaultsMerged')) {
-      var changed = false;
-      DEFAULT_ACCOUNTS.forEach(function(h){ if (accounts.indexOf(h) < 0) { accounts.push(h); changed = true; } });
-      if (changed) saveAccounts();
-      localStorage.setItem('xviewer.defaultsMerged', '1');
-    }
+    var changed = false;
+    DEFAULT_ACCOUNTS.forEach(function(h){ if (accounts.indexOf(h) < 0) { accounts.push(h); changed = true; } });
+    if (changed) saveAccounts();
   } catch(e){}
   var active = localStorage.getItem(LS_ACTIVE) || accounts[0] || EXPLORE;
   if (active !== EXPLORE && accounts.indexOf(active) < 0) active = accounts.length ? accounts[0] : EXPLORE;
@@ -395,15 +392,19 @@
     f.done = exploreDone;
   }
 
+  // 탐색은 추천 계정 152개를 한꺼번에 부르면 미러가 막아서 실패하므로, 8개씩 나눠서 부르고
+  // 오는 대로 화면에 붙임. 새로고침 때 일부만 와도 기존 글을 지우지 않고 합침.
   function loadExplore(more, force, append){
     var f = feedOf(EXPLORE);
     if (f.loading) return Promise.resolve();
     if (!more && !force && exploreRaw.length) { applyExploreItems(); render(); return Promise.resolve(); }
     if (!more) { exploreCursors = {}; exploreDone = false; }
     f.loading = true; f.error = '';
+    var doneCount = 0;
+    f.progress = '0/' + RECOMMENDED.length;
     render();
     var anyOk = false;
-    var jobs = RECOMMENDED.map(function(h){
+    function fetchOne(h){
       var cur = more ? exploreCursors[h] : null;
       var p = fetchWithRetry(HOSTS[0] + apiUrl(h, cur), 3, 700);
       p = p.catch(function(){ return fetchWithRetry(HOSTS[1] + apiUrl(h, cur), 1, 0); });
@@ -414,21 +415,26 @@
         exploreCursors[h] = cur2 ? cur2.bottom : null;
         return postsFromResults(results);
       }).catch(function(){ return []; });
-    });
-    return Promise.all(jobs).then(function(lists){
-      var fresh = [];
-      lists.forEach(function(l){ fresh = fresh.concat(l); });
-      if (!more) {
-        if (fresh.length) {
-          var seen2 = {};
-          exploreRaw = [];
-          fresh.forEach(function(p){ if (!seen2[p.id]) { seen2[p.id] = 1; exploreRaw.push(p); } });
-        }
-      } else {
-        var seen = {};
-        exploreRaw.forEach(function(p){ seen[p.id] = 1; });
-        fresh.forEach(function(p){ if (!seen[p.id]) { seen[p.id] = 1; exploreRaw.push(p); } });
-      }
+    }
+    var queue = RECOMMENDED.slice();
+    function runChunk(){
+      var chunk = queue.splice(0, 8);
+      if (!chunk.length) return Promise.resolve();
+      return Promise.all(chunk.map(function(h){
+        return fetchOne(h).then(function(posts){
+          doneCount++;
+          f.progress = doneCount + '/' + RECOMMENDED.length;
+          if (posts.length) {
+            var seen = {};
+            exploreRaw.forEach(function(p){ seen[p.id] = 1; });
+            posts.forEach(function(p){ if (!seen[p.id]) { seen[p.id] = 1; exploreRaw.push(p); } });
+            applyExploreItems(append);
+          }
+          render();
+        });
+      })).then(runChunk);
+    }
+    return runChunk().then(function(){
       exploreDone = RECOMMENDED.every(function(h){ return !exploreCursors[h]; });
       if (!exploreRaw.length) f.error = anyOk ? 'empty' : 'load';
       applyExploreItems(append);
@@ -436,6 +442,7 @@
       f.error = 'load';
     }).then(function(){
       f.loading = false;
+      f.progress = '';
       render();
     });
   }
@@ -461,18 +468,23 @@
       b.className = 'tab' + (h === active ? ' active' : '');
       var label = document.createElement('span');
       label.textContent = '@' + h;
-      var x = document.createElement('span');
-      x.className = 'x'; x.textContent = '✕'; x.title = '삭제';
-      x.onclick = function(ev){
-        ev.stopPropagation();
-        if (!confirm('@' + h + ' 계정을 목록에서 삭제할까요?')) return;
-        accounts = accounts.filter(function(a){ return a !== h; });
-        delete feeds[h];
-        if (active === h) active = accounts.length ? accounts[0] : EXPLORE;
-        saveAccounts(); localStorage.setItem(LS_ACTIVE, active);
-        renderTabs(); loadActive(false);
-      };
-      b.appendChild(label); b.appendChild(x);
+      b.appendChild(label);
+      // 기본 계정은 삭제할 수 없으므로 삭제 버튼을 달지 않음
+      if (DEFAULT_ACCOUNTS.indexOf(h) < 0) {
+        var x = document.createElement('span');
+        x.className = 'x'; x.textContent = '✕'; x.title = '삭제';
+        x.onclick = function(ev){
+          ev.stopPropagation();
+          if (DEFAULT_ACCOUNTS.indexOf(h) >= 0) return;
+          if (!confirm('@' + h + ' 계정을 목록에서 삭제할까요?')) return;
+          accounts = accounts.filter(function(a){ return a !== h; });
+          delete feeds[h];
+          if (active === h) active = accounts.length ? accounts[0] : EXPLORE;
+          saveAccounts(); localStorage.setItem(LS_ACTIVE, active);
+          renderTabs(); loadActive(false);
+        };
+        b.appendChild(x);
+      }
       b.onclick = function(){
         if (active === h) return;
         active = h; localStorage.setItem(LS_ACTIVE, active);
@@ -496,7 +508,8 @@
     }
     grid.innerHTML = ''; msgBox.innerHTML = '';
     if (f.loading && !f.items.length) {
-      msgBox.innerHTML = '<div class="msg">불러오는 중…</div>';
+      var prog = (isExplore && f.progress) ? ' (' + f.progress + '개 계정 확인 중)' : '';
+      msgBox.innerHTML = '<div class="msg">불러오는 중…' + prog + '</div>';
     } else if (f.error === 'load' && !f.items.length) {
       msgBox.innerHTML = isExplore
         ? '<div class="msg"><b>탐색 결과를 불러오지 못했습니다.</b><br>잠시 후 다시 시도하세요.<br><button id="retryBtn">다시 시도</button></div>'
@@ -723,12 +736,16 @@
   $('addBtn').onclick = addAccount;
   $('handleInput').addEventListener('keydown', function(e){ if (e.key === 'Enter') addAccount(); });
   $('refreshBtn').onclick = function(){
-    // 새로고침해도 기존 게시물은 그대로 두고, 새 데이터가 오면 교체
-    if (active === EXPLORE) {
-      loadExplore(false, true);
-      return;
-    }
-    loadFeed(active, false);
+    // 새로고침해도 기존 게시물은 그대로 두고, 새 데이터가 오면 합침. 누른 표시가 보이게 버튼을 잠깐 잠금.
+    var btn = $('refreshBtn');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = '↻ 새로고침 중…';
+    var p = (active === EXPLORE) ? loadExplore(false, true) : loadFeed(active, false);
+    Promise.resolve(p).then(function(){
+      btn.disabled = false;
+      btn.textContent = '↻ 새로고침';
+    });
   };
   moreBtn.onclick = function(){ loadActive(true); };
   // 랜덤 더보기: 다음 페이지를 가져와 이미 본 글 아래에 섞어 붙이기
