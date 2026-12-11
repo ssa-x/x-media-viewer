@@ -169,6 +169,27 @@
     return feeds[h];
   }
 
+  // 내 두 계정 탭에는 아이디 앞에 순한맛/매운맛 표시
+  var ACCOUNT_LABELS = {'MrMrs_10_1':'순한맛', 'MrMrs14224':'매운맛'};
+  function displayName(h){
+    return ACCOUNT_LABELS[h] ? ACCOUNT_LABELS[h] + ' @' + h : '@' + h;
+  }
+
+  // 마지막으로 불러온 글을 저장해뒀다가, 미러가 안 될 때 보여줌
+  function cacheKey(h){ return 'xviewer.cache.' + h; }
+  function saveCache(h, items, max){
+    try {
+      localStorage.setItem(cacheKey(h), JSON.stringify({savedAt: Date.now(), items: (items || []).slice(0, max || 40)}));
+    } catch(e){}
+  }
+  function loadCache(h){
+    try {
+      var d = JSON.parse(localStorage.getItem(cacheKey(h)) || 'null');
+      if (d && Array.isArray(d.items) && d.items.length) return d.items;
+    } catch(e){}
+    return null;
+  }
+
   function fmtNum(n){ return (n==null) ? '0' : Number(n).toLocaleString('ko-KR'); }
   function fmtDur(s){
     s = Math.round(s || 0);
@@ -290,8 +311,22 @@
       f.cursor = cur ? cur.bottom : null;
       if (!f.cursor || !results.length) f.done = true;
       if (!more && !f.items.length) f.error = 'empty';
+      if (f.items.length) saveCache(handle, f.items, 40);
     }).catch(function(err){
-      f.error = 'load';
+      // 불러오기 실패: 저장해둔 글이 있으면 그걸 보여줌
+      if (!more && !f.items.length) {
+        var cached = loadCache(handle);
+        if (cached) {
+          f.items = cached;
+          f.cursor = null;
+          f.done = true;
+          f.error = 'stale';
+        } else {
+          f.error = 'load';
+        }
+      } else {
+        f.error = 'load';
+      }
     }).then(function(){
       f.loading = false;
       render();
@@ -436,7 +471,17 @@
     }
     return runChunk().then(function(){
       exploreDone = RECOMMENDED.every(function(h){ return !exploreCursors[h]; });
-      if (!exploreRaw.length) f.error = anyOk ? 'empty' : 'load';
+      if (!exploreRaw.length) {
+        var cached = loadCache(EXPLORE);
+        if (cached) {
+          exploreRaw = cached;
+          f.error = 'stale';
+        } else {
+          f.error = anyOk ? 'empty' : 'load';
+        }
+      } else {
+        saveCache(EXPLORE, exploreRaw, 100);
+      }
       applyExploreItems(append);
     }).catch(function(){
       f.error = 'load';
@@ -467,7 +512,7 @@
       var b = document.createElement('button');
       b.className = 'tab' + (h === active ? ' active' : '');
       var label = document.createElement('span');
-      label.textContent = '@' + h;
+      label.textContent = displayName(h);
       b.appendChild(label);
       // 기본 계정은 삭제할 수 없으므로 삭제 버튼을 달지 않음
       if (DEFAULT_ACCOUNTS.indexOf(h) < 0) {
@@ -499,12 +544,13 @@
     var f = feedOf(active);
     var isExplore = active === EXPLORE;
     $('exploreBar').className = isExplore ? 'on' : '';
+    var staleNote = (f.error === 'stale') ? ' · 불러오기 실패, 캐시된 글' : '';
     if (isExplore) {
       var modeName = exploreMode === 'random' ? '랜덤' : exploreMode === 'time' ? '시간순' : '인기순';
-      statusLine.textContent = '탐색 · ' + modeName + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '');
+      statusLine.textContent = '탐색 · ' + modeName + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '') + staleNote;
       renderExploreBar();
     } else {
-      statusLine.textContent = '@' + active + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '');
+      statusLine.textContent = displayName(active) + (f.items.length ? ' · 미디어 ' + f.items.length + '개' : '') + staleNote;
     }
     grid.innerHTML = ''; msgBox.innerHTML = '';
     if (f.loading && !f.items.length) {
